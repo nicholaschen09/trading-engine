@@ -1,0 +1,98 @@
+# Build artifacts
+build/
+target/
+dist/
+*.o
+*.so
+*.dylib
+*.exe
+*.dll
+*.a
+
+# Language specific
+## C++
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+compile_commands.json
+
+## Rust
+/risk/target/
+Cargo.lock
+**/*.rs.bk
+
+## Go
+/api/api-server
+*.test
+vendor/
+go.sum
+
+## Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+venv/
+env/
+.venv/
+
+# IDE/Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Docker
+.dockerignore
+docker-compose.override.yml
+
+# Logs
+*.log
+logs/
+/var/log/
+
+# Sensitive data
+*.pem
+*.key
+*.crt
+*.env
+.env.*
+secrets/
+credentials/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+mongo_data/
+redis_data/
+postgres_data/
+
+# Dependencies
+node_modules/
+bower_components/
+
+# OS specific
+Thumbs.db
+Desktop.ini
+
+# Trading specific
+/data/market_data/
+/data/historical/
+backtest_results/
+positions.json
+trades.csv
+
+# Monitoring data
+prometheus_data/
+grafana_data/
+
+# Temporary files
+*.tmp
+*.bak
+*.backup
+tmp/
+temp/

@@ -1,0 +1,104 @@
+trading_engine:
+  name: "HFT-Engine"
+  environment: "development"
+
+market_data:
+  providers:
+    - name: "primary"
+      type: "websocket"
+      url: "wss://stream.exchange.com"
+      symbols:
+        - "BTC-USD"
+        - "ETH-USD"
+      reconnect_interval: 5s
+      heartbeat_interval: 30s
+
+  kafka:
+    brokers:
+      - "localhost:9092"
+    topic_prefix: "market."
+    compression: "snappy"
+
+execution:
+  latency_target_us: 10
+  max_order_rate: 1000
+  order_types:
+    - "market"
+    - "limit"
+    - "stop"
+
+risk:
+  limits:
+    max_position_size: 100000
+    max_order_size: 10000
+    max_daily_loss: 50000
+    max_exposure: 1000000
+    max_orders_per_second: 100
+
+  checks:
+    - "position_limit"
+    - "order_size"
+    - "daily_loss"
+    - "rate_limit"
+
+database:
+  timescale:
+    host: "localhost"
+    port: 5432
+    database: "trading"
+    user: "trader"
+    pool_size: 20
+
+  redis:
+    host: "localhost"
+    port: 6379
+    db: 0
+    pool_size: 10
+
+monitoring:
+  prometheus:
+    port: 9090
+    namespace: "trading_engine"
+
+  metrics:
+    - "order_latency"
+    - "fill_rate"
+    - "market_data_lag"
+    - "pnl"
+    - "position_exposure"
+
+  alerts:
+    - name: "high_latency"
+      condition: "order_latency > 50us"
+      severity: "warning"
+
+    - name: "connection_loss"
+      condition: "market_data_disconnected"
+      severity: "critical"
+
+strategies:
+  enabled:
+    - "momentum"
+    - "mean_reversion"
+    - "arbitrage"
+
+  momentum:
+    lookback_period: 20
+    threshold: 0.02
+    max_position: 1000
+
+  mean_reversion:
+    window_size: 50
+    z_score_threshold: 2.0
+    half_life: 10
+
+logging:
+  level: "info"
+  format: "json"
+  output: "stdout"
+  file:
+    enabled: true
+    path: "/var/log/trading-engine"
+    max_size: "100MB"
+    max_age: 7
+    compress: true
