@@ -1,20 +1,85 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-@layer base {
-  body {
-    @apply bg-trading-bg text-gray-100;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', monospace;
-  }
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
 }
 
-@layer components {
-  .glow-green {
-    box-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
-  }
+html, body {
+  overflow-x: hidden;
+  height: 100%;
+}
 
-  .glow-red {
-    box-shadow: 0 0 20px rgba(255, 51, 102, 0.3);
-  }
+body {
+  background-color: #000000;
+  color: #00ff00;
+  font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'Fira Mono', 'Roboto Mono', 'Courier New', monospace;
+  font-size: 11px;
+  line-height: 1.1;
+  font-weight: 400;
+}
+
+.terminal-green {
+  color: #00ff00;
+}
+
+.terminal-red {
+  color: #ff0000;
+}
+
+.terminal-amber {
+  color: #ffff00;
+}
+
+.terminal-white {
+  color: #ffffff;
+}
+
+.terminal-gray {
+  color: #808080;
+}
+
+.terminal-border {
+  border: 1px solid #404040;
+}
+
+.terminal-header {
+  background-color: #000000;
+  border-bottom: 1px solid #404040;
+  color: #00ff00;
+  text-transform: uppercase;
+  font-weight: normal;
+  font-size: 11px;
+  padding: 4px 8px;
+  font-family: inherit;
+}
+
+.terminal-content {
+  background-color: #000000;
+  color: #00ff00;
+  font-family: inherit;
+  font-size: 11px;
+  padding: 4px;
+}
+
+.terminal-row {
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 1px 0;
+}
+
+.h-screen-minus-header {
+  height: calc(100vh - 60px);
+}
+
+/* Hide scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
