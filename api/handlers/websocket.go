@@ -3,6 +3,7 @@ package handlers
 import (
     "context"
     "encoding/json"
+    "io"
     "net/http"
     "sync"
     "time"
@@ -98,11 +99,30 @@ type Client struct {
 }
 
 type Hub struct {
-    clients    map[*Client]bool
-    broadcast  chan []byte
-    register   chan *Client
-    unregister chan *Client
-    mu         sync.RWMutex
+    clients      map[*Client]bool
+    broadcast    chan []byte
+    register     chan *Client
+    unregister   chan *Client
+    mu           sync.RWMutex
+    marketData   map[string]float64
+    marketMu     sync.RWMutex
+    lastPnL      float64
+    totalVolume  float64
+}
+
+type CoinGeckoResponse struct {
+    Bitcoin struct {
+        USD float64 `json:"usd"`
+    } `json:"bitcoin"`
+    Ethereum struct {
+        USD float64 `json:"usd"`
+    } `json:"ethereum"`
+    Solana struct {
+        USD float64 `json:"usd"`
+    } `json:"solana"`
+    Polygon struct {
+        USD float64 `json:"usd"`
+    } `json:"matic-network"`
 }
 
 var upgrader = websocket.Upgrader{
@@ -114,17 +134,33 @@ var upgrader = websocket.Upgrader{
 }
 
 func NewHub() *Hub {
-    return &Hub{
-        clients:    make(map[*Client]bool),
-        broadcast:  make(chan []byte, 256),
-        register:   make(chan *Client),
-        unregister: make(chan *Client),
+    hub := &Hub{
+        clients:     make(map[*Client]bool),
+        broadcast:   make(chan []byte, 256),
+        register:    make(chan *Client),
+        unregister:  make(chan *Client),
+        marketData:  make(map[string]float64),
+        lastPnL:     100000.0,
+        totalVolume: 0,
     }
+
+    // Initialize with default prices
+    hub.marketData["BTC-USD"] = 50000.0
+    hub.marketData["ETH-USD"] = 3000.0
+    hub.marketData["SOL-USD"] = 150.0
+    hub.marketData["MATIC-USD"] = 1.0
+
+    return hub
 }
 
 func (h *Hub) Run(ctx context.Context) {
     ticker := time.NewTicker(time.Millisecond * 100)
+    priceUpdateTicker := time.NewTicker(time.Second * 10) // Update prices every 10 seconds
     defer ticker.Stop()
+    defer priceUpdateTicker.Stop()
+
+    // Fetch initial market data
+    go h.fetchMarketData()
 
     for {
         select {
@@ -160,8 +196,49 @@ func (h *Hub) Run(ctx context.Context) {
 
         case <-ticker.C:
             h.sendTradingData()
+
+        case <-priceUpdateTicker.C:
+            go h.fetchMarketData()
         }
     }
+}
+
+func (h *Hub) fetchMarketData() {
+    url := "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,matic-network&vs_currencies=usd"
+
+    resp, err := http.Get(url)
+    if err != nil {
+        log.Error().Err(err).Msg("Failed to fetch market data")
+        return
+    }
+    defer resp.Body.Close()
+
+    body, err := io.ReadAll(resp.Body)
+    if err != nil {
+        log.Error().Err(err).Msg("Failed to read market data response")
+        return
+    }
+
+    var cgResponse CoinGeckoResponse
+    if err := json.Unmarshal(body, &cgResponse); err != nil {
+        log.Error().Err(err).Msg("Failed to parse market data")
+        return
+    }
+
+    h.marketMu.Lock()
+    defer h.marketMu.Unlock()
+
+    h.marketData["BTC-USD"] = cgResponse.Bitcoin.USD
+    h.marketData["ETH-USD"] = cgResponse.Ethereum.USD
+    h.marketData["SOL-USD"] = cgResponse.Solana.USD
+    h.marketData["MATIC-USD"] = cgResponse.Polygon.USD
+
+    log.Info().
+        Float64("btc", cgResponse.Bitcoin.USD).
+        Float64("eth", cgResponse.Ethereum.USD).
+        Float64("sol", cgResponse.Solana.USD).
+        Float64("matic", cgResponse.Polygon.USD).
+        Msg("Updated market prices")
 }
 
 func (h *Hub) sendTradingData() {
@@ -186,12 +263,22 @@ func (h *Hub) sendOrderData() {
     symbols := []string{"BTC-USD", "ETH-USD", "SOL-USD", "MATIC-USD"}
     sides := []string{"BUY", "SELL"}
 
+    symbol := symbols[time.Now().Second()%len(symbols)]
+
+    h.marketMu.RLock()
+    basePrice := h.marketData[symbol]
+    h.marketMu.RUnlock()
+
+    // Add small random variation to price (+/- 0.5%)
+    priceVariation := (float64((time.Now().UnixNano()%1000)-500) / 1000.0) * 0.005
+    price := basePrice * (1.0 + priceVariation)
+
     orderData := OrderData{
         ID:       generateOrderID(),
-        Symbol:   symbols[time.Now().Second()%len(symbols)],
+        Symbol:   symbol,
         Side:     sides[time.Now().Second()%len(sides)],
         Size:     float64(100 + (time.Now().UnixNano()%900)),
-        Price:    50000.0 + float64((time.Now().UnixNano()%1000)-500),
+        Price:    price,
         Timestamp: time.Now().UnixMilli(),
     }
 
@@ -209,13 +296,19 @@ func (h *Hub) sendOrderData() {
 }
 
 func (h *Hub) sendPnLData() {
-    static := struct{ lastPnL float64 }{100000.0}
-    change := float64((time.Now().UnixNano()%2000)-1000) * 10
-    static.lastPnL += change
+    // Calculate P&L based on market movement
+    h.marketMu.RLock()
+    btcPrice := h.marketData["BTC-USD"]
+    ethPrice := h.marketData["ETH-USD"]
+    h.marketMu.RUnlock()
+
+    // Simulate portfolio performance based on crypto prices
+    change := (btcPrice*0.003 + ethPrice*0.02) * float64((time.Now().UnixNano()%2000-1000)/1000.0)
+    h.lastPnL += change
 
     pnlData := PnLData{
         Timestamp: time.Now().UnixMilli(),
-        Value:     static.lastPnL,
+        Value:     h.lastPnL,
     }
 
     data, _ := json.Marshal(pnlData)
@@ -231,11 +324,42 @@ func (h *Hub) sendPnLData() {
 }
 
 func (h *Hub) sendPositionData() {
+    h.marketMu.RLock()
+    btcPrice := h.marketData["BTC-USD"]
+    ethPrice := h.marketData["ETH-USD"]
+    solPrice := h.marketData["SOL-USD"]
+    maticPrice := h.marketData["MATIC-USD"]
+    h.marketMu.RUnlock()
+
     positions := []PositionData{
-        {Symbol: "BTC-USD", Exposure: 150000, Quantity: 3, AvgPrice: 50000, PnL: 2500 + float64((time.Now().Second()%100)-50)*10},
-        {Symbol: "ETH-USD", Exposure: -80000, Quantity: -40, AvgPrice: 2000, PnL: -1200 + float64((time.Now().Second()%50)-25)*5},
-        {Symbol: "SOL-USD", Exposure: 25000, Quantity: 500, AvgPrice: 50, PnL: 800 + float64((time.Now().Second()%30)-15)*3},
-        {Symbol: "MATIC-USD", Exposure: 12000, Quantity: 10000, AvgPrice: 1.2, PnL: 150 + float64((time.Now().Second()%20)-10)*2},
+        {
+            Symbol:   "BTC-USD",
+            Exposure: 3 * btcPrice,
+            Quantity: 3,
+            AvgPrice: btcPrice * 0.995, // Slightly below current price
+            PnL:      3 * (btcPrice - btcPrice*0.995),
+        },
+        {
+            Symbol:   "ETH-USD",
+            Exposure: -40 * ethPrice,
+            Quantity: -40,
+            AvgPrice: ethPrice * 1.008, // Slightly above current price (short position)
+            PnL:      -40 * (ethPrice - ethPrice*1.008),
+        },
+        {
+            Symbol:   "SOL-USD",
+            Exposure: 500 * solPrice,
+            Quantity: 500,
+            AvgPrice: solPrice * 0.992,
+            PnL:      500 * (solPrice - solPrice*0.992),
+        },
+        {
+            Symbol:   "MATIC-USD",
+            Exposure: 10000 * maticPrice,
+            Quantity: 10000,
+            AvgPrice: maticPrice * 0.998,
+            PnL:      10000 * (maticPrice - maticPrice*0.998),
+        },
     }
 
     data, _ := json.Marshal(positions)
