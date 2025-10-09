@@ -96,3 +96,6 @@ grafana_data/
 *.backup
 tmp/
 temp/
+
+#history
+.history/
