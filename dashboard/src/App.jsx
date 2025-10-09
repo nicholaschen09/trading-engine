@@ -5,36 +5,7 @@ import PnLChart from './components/PnLChart';
 import PositionHeatmap from './components/PositionHeatmap';
 import LatencyMetrics from './components/LatencyMetrics';
 import StrategyStatus from './components/StrategyStatus';
-import { motion } from 'framer-motion';
 
-// Mock data generator for demo purposes
-const generateMockData = () => {
-  const symbols = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'MATIC-USD', 'AVAX-USD'];
-  const sides = ['BUY', 'SELL'];
-
-  return {
-    order: {
-      id: Math.random().toString(36).substr(2, 9),
-      symbol: symbols[Math.floor(Math.random() * symbols.length)],
-      side: sides[Math.floor(Math.random() * sides.length)],
-      size: Math.floor(Math.random() * 1000) + 100,
-      price: Math.random() * 50000 + 10000,
-      timestamp: Date.now()
-    },
-    pnl: {
-      timestamp: Date.now(),
-      value: (Math.random() - 0.45) * 10000
-    },
-    latency: {
-      marketDataLatency: Math.random() * 15,
-      signalLatency: Math.random() * 8,
-      executionLatency: Math.random() * 25,
-      roundTripLatency: Math.random() * 60,
-      throughput: Math.random() * 1500000,
-      ordersPerSecond: Math.floor(Math.random() * 1000)
-    }
-  };
-};
 
 function App() {
   const [orders, setOrders] = useState([]);
@@ -44,89 +15,94 @@ function App() {
   const [strategies, setStrategies] = useState([]);
   const [connectionStatus, setConnectionStatus] = useState('disconnected');
 
-  // WebSocket connection (will connect to real backend when available)
+  // WebSocket connection to real backend
   const { isConnected, lastMessage } = useWebSocket('ws://localhost:8080/ws');
 
-  // Demo data simulation
+  // Process real-time data from WebSocket
   useEffect(() => {
-    // Initial mock data
-    setPositions([
-      { symbol: 'BTC-USD', exposure: 150000, quantity: 3, avgPrice: 50000, pnl: 2500 },
-      { symbol: 'ETH-USD', exposure: -80000, quantity: -40, avgPrice: 2000, pnl: -1200 },
-      { symbol: 'SOL-USD', exposure: 25000, quantity: 500, avgPrice: 50, pnl: 800 },
-      { symbol: 'MATIC-USD', exposure: 12000, quantity: 10000, avgPrice: 1.2, pnl: 150 }
-    ]);
+    if (lastMessage) {
+      const message = lastMessage.data;
+      console.log('Received WebSocket message:', message);
 
-    setStrategies([
-      {
-        id: '1',
-        name: 'Momentum Alpha',
-        status: 'running',
-        signalCount: 245,
-        winRate: 58.3,
-        pnl: 125000,
-        sharpeRatio: 2.4,
-        lastSignal: { side: 'BUY', symbol: 'BTC-USD', timestamp: Date.now() - 30000 }
-      },
-      {
-        id: '2',
-        name: 'Mean Reversion',
-        status: 'running',
-        signalCount: 189,
-        winRate: 52.1,
-        pnl: 45000,
-        sharpeRatio: 1.8,
-        lastSignal: { side: 'SELL', symbol: 'ETH-USD', timestamp: Date.now() - 60000 }
-      },
-      {
-        id: '3',
-        name: 'Arbitrage Bot',
-        status: 'stopped',
-        signalCount: 412,
-        winRate: 71.2,
-        pnl: 89000,
-        sharpeRatio: 3.1,
-        lastSignal: null
+      try {
+        switch (message.type) {
+          case 'order':
+            const orderData = message.data;
+            console.log('Order data:', orderData);
+            setOrders(prev => [...prev.slice(-50), {
+              id: orderData.id,
+              symbol: orderData.symbol,
+              side: orderData.side,
+              size: orderData.size,
+              price: orderData.price,
+              timestamp: orderData.timestamp
+            }]);
+            break;
+
+          case 'pnl':
+            const pnlData = message.data;
+            console.log('PnL data:', pnlData);
+            setPnlData(prev => {
+              const newData = [...prev.slice(-100), {
+                timestamp: pnlData.timestamp,
+                value: pnlData.value
+              }];
+              return newData;
+            });
+            break;
+
+          case 'position':
+            const positionData = message.data;
+            console.log('Position data:', positionData);
+            setPositions(positionData.map(p => ({
+              symbol: p.symbol,
+              exposure: p.exposure,
+              quantity: p.quantity,
+              avgPrice: p.avgPrice,
+              pnl: p.pnl
+            })));
+            break;
+
+          case 'metrics':
+            const metricsData = message.data;
+            console.log('Metrics data:', metricsData);
+            setLatencyMetrics({
+              marketDataLatency: metricsData.marketDataLatency,
+              signalLatency: metricsData.signalLatency,
+              executionLatency: metricsData.executionLatency,
+              roundTripLatency: metricsData.roundTripLatency,
+              throughput: metricsData.throughput,
+              ordersPerSecond: metricsData.ordersPerSecond
+            });
+            break;
+
+          case 'strategy':
+            const strategyData = message.data;
+            console.log('Strategy data:', strategyData);
+            setStrategies(strategyData.map(s => ({
+              id: s.id,
+              name: s.name,
+              status: s.status,
+              signalCount: s.signalCount,
+              winRate: s.winRate,
+              pnl: s.pnl,
+              sharpeRatio: s.sharpeRatio,
+              lastSignal: s.lastSignal
+            })));
+            break;
+
+          default:
+            console.log('Unknown message type:', message.type);
+        }
+      } catch (e) {
+        console.error('Error processing WebSocket message:', e, message);
       }
-    ]);
-
-    // Simulate real-time data updates
-    const interval = setInterval(() => {
-      const mockData = generateMockData();
-
-      // Update orders
-      setOrders(prev => [...prev.slice(-50), mockData.order]);
-
-      // Update P&L chart
-      setPnlData(prev => {
-        const newData = [...prev];
-        const lastValue = newData.length > 0 ? newData[newData.length - 1].value : 100000;
-        newData.push({
-          timestamp: mockData.pnl.timestamp,
-          value: lastValue + mockData.pnl.value
-        });
-        return newData.slice(-100); // Keep last 100 points
-      });
-
-      // Update latency metrics
-      setLatencyMetrics(mockData.latency);
-
-      // Randomly update positions
-      if (Math.random() > 0.7) {
-        setPositions(prev => prev.map(p => ({
-          ...p,
-          pnl: p.pnl + (Math.random() - 0.5) * 500,
-          exposure: p.exposure * (1 + (Math.random() - 0.5) * 0.02)
-        })));
-      }
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, []);
+    }
+  }, [lastMessage]);
 
   // Update connection status
   useEffect(() => {
-    setConnectionStatus(isConnected ? 'connected' : 'simulated');
+    setConnectionStatus(isConnected ? 'connected' : 'disconnected');
   }, [isConnected]);
 
   return (

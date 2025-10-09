@@ -20,6 +20,10 @@ const (
     Trade       MessageType = "trade"
     Order       MessageType = "order"
     Fill        MessageType = "fill"
+    PnL         MessageType = "pnl"
+    Position    MessageType = "position"
+    Metrics     MessageType = "metrics"
+    Strategy    MessageType = "strategy"
 )
 
 type WSMessage struct {
@@ -38,6 +42,52 @@ type TradeData struct {
     Price    float64 `json:"price"`
     Quantity float64 `json:"quantity"`
     Side     string  `json:"side"`
+}
+
+type OrderData struct {
+    ID       string  `json:"id"`
+    Symbol   string  `json:"symbol"`
+    Side     string  `json:"side"`
+    Size     float64 `json:"size"`
+    Price    float64 `json:"price"`
+    Timestamp int64  `json:"timestamp"`
+}
+
+type PnLData struct {
+    Timestamp int64   `json:"timestamp"`
+    Value     float64 `json:"value"`
+}
+
+type PositionData struct {
+    Symbol    string  `json:"symbol"`
+    Exposure  float64 `json:"exposure"`
+    Quantity  float64 `json:"quantity"`
+    AvgPrice  float64 `json:"avgPrice"`
+    PnL       float64 `json:"pnl"`
+}
+
+type MetricsData struct {
+    MarketDataLatency float64 `json:"marketDataLatency"`
+    SignalLatency     float64 `json:"signalLatency"`
+    ExecutionLatency  float64 `json:"executionLatency"`
+    RoundTripLatency  float64 `json:"roundTripLatency"`
+    Throughput        float64 `json:"throughput"`
+    OrdersPerSecond   int     `json:"ordersPerSecond"`
+}
+
+type StrategyData struct {
+    ID          string  `json:"id"`
+    Name        string  `json:"name"`
+    Status      string  `json:"status"`
+    SignalCount int     `json:"signalCount"`
+    WinRate     float64 `json:"winRate"`
+    PnL         float64 `json:"pnl"`
+    SharpeRatio float64 `json:"sharpeRatio"`
+    LastSignal  *struct {
+        Side      string `json:"side"`
+        Symbol    string `json:"symbol"`
+        Timestamp int64  `json:"timestamp"`
+    } `json:"lastSignal"`
 }
 
 type Client struct {
@@ -109,28 +159,175 @@ func (h *Hub) Run(ctx context.Context) {
             h.mu.RUnlock()
 
         case <-ticker.C:
-            h.sendMarketData()
+            h.sendTradingData()
         }
     }
 }
 
-func (h *Hub) sendMarketData() {
-    mockData := WSMessage{
-        Type:      OrderBook,
-        Symbol:    "BTC-USD",
+func (h *Hub) sendTradingData() {
+    now := time.Now()
+
+    // Send different types of data in rotation
+    switch now.Second() % 5 {
+    case 0:
+        h.sendOrderData()
+    case 1:
+        h.sendPnLData()
+    case 2:
+        h.sendPositionData()
+    case 3:
+        h.sendMetricsData()
+    case 4:
+        h.sendStrategyData()
+    }
+}
+
+func (h *Hub) sendOrderData() {
+    symbols := []string{"BTC-USD", "ETH-USD", "SOL-USD", "MATIC-USD"}
+    sides := []string{"BUY", "SELL"}
+
+    orderData := OrderData{
+        ID:       generateOrderID(),
+        Symbol:   symbols[time.Now().Second()%len(symbols)],
+        Side:     sides[time.Now().Second()%len(sides)],
+        Size:     float64(100 + (time.Now().UnixNano()%900)),
+        Price:    50000.0 + float64((time.Now().UnixNano()%1000)-500),
+        Timestamp: time.Now().UnixMilli(),
+    }
+
+    data, _ := json.Marshal(orderData)
+    message := WSMessage{
+        Type:      Order,
         Timestamp: time.Now().UnixNano(),
-        Data: json.RawMessage(`{
-            "bids": [[50000.00, 1.5], [49999.00, 2.0]],
-            "asks": [[50001.00, 1.2], [50002.00, 2.5]]
-        }`),
+        Data:      data,
     }
 
-    data, err := json.Marshal(mockData)
-    if err != nil {
-        return
+    if msgBytes, err := json.Marshal(message); err == nil {
+        log.Info().Str("type", "order").Str("data", string(msgBytes)).Msg("Broadcasting order")
+        h.broadcast <- msgBytes
+    }
+}
+
+func (h *Hub) sendPnLData() {
+    static := struct{ lastPnL float64 }{100000.0}
+    change := float64((time.Now().UnixNano()%2000)-1000) * 10
+    static.lastPnL += change
+
+    pnlData := PnLData{
+        Timestamp: time.Now().UnixMilli(),
+        Value:     static.lastPnL,
     }
 
-    h.broadcast <- data
+    data, _ := json.Marshal(pnlData)
+    message := WSMessage{
+        Type:      PnL,
+        Timestamp: time.Now().UnixNano(),
+        Data:      data,
+    }
+
+    if msgBytes, err := json.Marshal(message); err == nil {
+        h.broadcast <- msgBytes
+    }
+}
+
+func (h *Hub) sendPositionData() {
+    positions := []PositionData{
+        {Symbol: "BTC-USD", Exposure: 150000, Quantity: 3, AvgPrice: 50000, PnL: 2500 + float64((time.Now().Second()%100)-50)*10},
+        {Symbol: "ETH-USD", Exposure: -80000, Quantity: -40, AvgPrice: 2000, PnL: -1200 + float64((time.Now().Second()%50)-25)*5},
+        {Symbol: "SOL-USD", Exposure: 25000, Quantity: 500, AvgPrice: 50, PnL: 800 + float64((time.Now().Second()%30)-15)*3},
+        {Symbol: "MATIC-USD", Exposure: 12000, Quantity: 10000, AvgPrice: 1.2, PnL: 150 + float64((time.Now().Second()%20)-10)*2},
+    }
+
+    data, _ := json.Marshal(positions)
+    message := WSMessage{
+        Type:      Position,
+        Timestamp: time.Now().UnixNano(),
+        Data:      data,
+    }
+
+    if msgBytes, err := json.Marshal(message); err == nil {
+        h.broadcast <- msgBytes
+    }
+}
+
+func (h *Hub) sendMetricsData() {
+    metricsData := MetricsData{
+        MarketDataLatency: 5.0 + float64(time.Now().UnixNano()%10),
+        SignalLatency:     2.0 + float64(time.Now().UnixNano()%6),
+        ExecutionLatency:  15.0 + float64(time.Now().UnixNano()%10),
+        RoundTripLatency:  25.0 + float64(time.Now().UnixNano()%25),
+        Throughput:        1000000 + float64(time.Now().UnixNano()%500000),
+        OrdersPerSecond:   800 + int(time.Now().UnixNano()%200),
+    }
+
+    data, _ := json.Marshal(metricsData)
+    message := WSMessage{
+        Type:      Metrics,
+        Timestamp: time.Now().UnixNano(),
+        Data:      data,
+    }
+
+    if msgBytes, err := json.Marshal(message); err == nil {
+        h.broadcast <- msgBytes
+    }
+}
+
+func (h *Hub) sendStrategyData() {
+    strategies := []StrategyData{
+        {
+            ID:          "1",
+            Name:        "Momentum Alpha",
+            Status:      "running",
+            SignalCount: 245,
+            WinRate:     58.3,
+            PnL:         125000 + float64((time.Now().Second()%100)-50)*100,
+            SharpeRatio: 2.4,
+            LastSignal:  &struct {
+                Side      string `json:"side"`
+                Symbol    string `json:"symbol"`
+                Timestamp int64  `json:"timestamp"`
+            }{"BUY", "BTC-USD", time.Now().UnixMilli() - 30000},
+        },
+        {
+            ID:          "2",
+            Name:        "Mean Reversion",
+            Status:      "running",
+            SignalCount: 189,
+            WinRate:     52.1,
+            PnL:         45000 + float64((time.Now().Second()%50)-25)*50,
+            SharpeRatio: 1.8,
+            LastSignal:  &struct {
+                Side      string `json:"side"`
+                Symbol    string `json:"symbol"`
+                Timestamp int64  `json:"timestamp"`
+            }{"SELL", "ETH-USD", time.Now().UnixMilli() - 60000},
+        },
+        {
+            ID:          "3",
+            Name:        "Arbitrage Bot",
+            Status:      "stopped",
+            SignalCount: 412,
+            WinRate:     71.2,
+            PnL:         89000,
+            SharpeRatio: 3.1,
+            LastSignal:  nil,
+        },
+    }
+
+    data, _ := json.Marshal(strategies)
+    message := WSMessage{
+        Type:      Strategy,
+        Timestamp: time.Now().UnixNano(),
+        Data:      data,
+    }
+
+    if msgBytes, err := json.Marshal(message); err == nil {
+        h.broadcast <- msgBytes
+    }
+}
+
+func generateOrderID() string {
+    return time.Now().Format("20060102150405") + "-" + string(rune(65+time.Now().UnixNano()%26))
 }
 
 func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
